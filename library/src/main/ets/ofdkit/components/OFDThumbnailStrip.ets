@@ -1,11 +1,25 @@
 // 横向滚动的多页缩略图条。每个缩略图复用 OFDPageView 的 thumbnailMode（无手势、纯渲染）。
 // 点击缩略图触发 onPageSelect(index)；当前页用蓝色描边高亮。
-//
-// 注意性能：每个缩略图都是独立 OFDPageView 实例，会加载本页字体/图片到内存。
-// 大文档（>20 页）可能有内存压力，调用方按需控制是否显示缩略图条。
+// 横向 List 按需创建缩略图，避免同时解码整本文档的图片。
 
 import { OFDPage } from '../parser/types';
 import { OFDPageView } from './OFDPageView';
+
+// pages 在缩略图条的生命周期内固定，无需发送增删通知。
+class ThumbnailDataSource implements IDataSource {
+  pages: OFDPage[] = [];
+
+  totalCount(): number {
+    return this.pages.length;
+  }
+
+  getData(index: number): OFDPage {
+    return this.pages[index];
+  }
+
+  registerDataChangeListener(_listener: DataChangeListener): void {}
+  unregisterDataChangeListener(_listener: DataChangeListener): void {}
+}
 
 @Component
 export struct OFDThumbnailStrip {
@@ -17,10 +31,16 @@ export struct OFDThumbnailStrip {
   stripHeight: number = 110;
   onPageSelect?: (index: number) => void;
 
+  private dataSource: ThumbnailDataSource = new ThumbnailDataSource();
+
+  aboutToAppear(): void {
+    this.dataSource.pages = this.pages;
+  }
+
   build() {
-    Scroll() {
-      Row({ space: 12 }) {
-        ForEach(this.pages, (page: OFDPage, index: number) => {
+    List({ space: 12 }) {
+      LazyForEach(this.dataSource, (page: OFDPage, index: number) => {
+        ListItem() {
           Column({ space: 4 }) {
             // 缩略图本体：用 OFDPageView 的 thumbnailMode，外层加 border 标识选中状态
             Column() {
@@ -45,11 +65,12 @@ export struct OFDThumbnailStrip {
               this.onPageSelect(index);
             }
           })
-        }, (page: OFDPage, index: number) => `thumb_${page.id}_${index}`)
-      }
-      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+        }
+      }, (page: OFDPage, index: number) => `thumb_${page.id}_${index}`)
     }
-    .scrollable(ScrollDirection.Horizontal)
+    .listDirection(Axis.Horizontal)
+    .alignListItem(ListItemAlign.Center)
+    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
     .scrollBar(BarState.Off)
     .height(this.stripHeight)
     .width('100%')

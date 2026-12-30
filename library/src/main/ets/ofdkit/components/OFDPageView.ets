@@ -57,12 +57,14 @@ export struct OFDPageView {
   private fontFamilies: Map<string, string> = new Map<string, string>();
   private canvasReady: boolean = false;
   private resourcesReady: boolean = false;
+  private disposed: boolean = false;
 
   aboutToAppear(): void {
     this.prepare();
   }
 
   aboutToDisappear(): void {
+    this.disposed = true;
     this.releasePixelMaps();
   }
 
@@ -329,12 +331,18 @@ export struct OFDPageView {
   private prepare(): void {
     this.preloadResources()
       .then(() => {
+        if (this.disposed) {
+          return;
+        }
         this.charIndex.build(this.page);
         this.resourcesReady = true;
         this.renderIfReady();
       })
       .catch((error: Error) => {
         console.error(`[ofdkit] 资源预加载失败：${error}`);
+        if (this.disposed) {
+          return;
+        }
         this.charIndex.build(this.page);
         this.resourcesReady = true;
         this.renderIfReady();
@@ -389,7 +397,7 @@ export struct OFDPageView {
 
     usedFonts.forEach((fontId: string) => this.registerFontIfNeeded(fontId));
     const imageIds: string[] = Array.from(usedImages);
-    for (let i: number = 0; i < imageIds.length; i++) {
+    for (let i: number = 0; i < imageIds.length && !this.disposed; i++) {
       await this.decodeImage(imageIds[i]);
     }
   }
@@ -428,9 +436,16 @@ export struct OFDPageView {
     }
     try {
       const source: image.ImageSource = image.createImageSource(media.mediaFile);
-      const pixelMap: image.PixelMap = await source.createPixelMap();
-      this.pixelMaps.set(imageId, pixelMap);
-      source.release();
+      try {
+        const pixelMap: image.PixelMap = await source.createPixelMap();
+        if (this.disposed) {
+          await pixelMap.release();
+        } else {
+          this.pixelMaps.set(imageId, pixelMap);
+        }
+      } finally {
+        await source.release();
+      }
     } catch (error) {
       console.warn(`[ofdkit] 图片 ${imageId}（${media.mediaFile}）解码失败：${error}`);
     }
